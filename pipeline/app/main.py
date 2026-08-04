@@ -1,7 +1,7 @@
 import logging
 import threading
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Query
 
 from . import db, ingest
 
@@ -40,4 +40,30 @@ def stats():
         "checkpoint_cursor": checkpoint[0] if checkpoint else 0,
         "status": checkpoint[1] if checkpoint else "idle",
         "checkpoint_updated_at": checkpoint[2].isoformat() if checkpoint else None,
+    }
+
+
+@app.get("/errors")
+def errors(limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0)):
+    with db.pool.connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT dedupe_key, raw_payload, reason, occurred_at
+            FROM errors
+            ORDER BY occurred_at DESC
+            LIMIT %s OFFSET %s
+            """,
+            (limit, offset),
+        ).fetchall()
+
+    return {
+        "errors": [
+            {
+                "record_id": r[0],
+                "raw_payload": r[1],
+                "reason": r[2],
+                "occurred_at": r[3].isoformat(),
+            }
+            for r in rows
+        ]
     }
