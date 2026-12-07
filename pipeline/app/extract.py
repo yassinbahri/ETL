@@ -1,4 +1,5 @@
 import logging
+import math
 import os
 import random
 import time
@@ -37,9 +38,18 @@ def fetch_page(cursor: int, limit: int = PAGE_SIZE) -> dict:
             continue
 
         if resp.status_code == 429:
-            retry_after = float(resp.headers.get("Retry-After", 1.0))
-            logger.info("rate limited by source, sleeping %.2fs", retry_after)
-            time.sleep(retry_after)
+            attempt += 1
+            if attempt > MAX_RETRIES:
+                resp.raise_for_status()
+            try:
+                retry_after = float(resp.headers.get("Retry-After", 1.0))
+            except (TypeError, ValueError):
+                retry_after = -1.0
+            if not math.isfinite(retry_after) or retry_after < 0:
+                _sleep_with_backoff(attempt, "HTTP 429 with invalid Retry-After")
+            else:
+                logger.info("rate limited by source, sleeping %.2fs", retry_after)
+                time.sleep(retry_after)
             continue
 
         if resp.status_code >= 500:
